@@ -4,13 +4,20 @@ import net from "net";
 import { execSync } from "child_process";
 import keytar from "keytar";
 import readline from "readline";
+import { fileURLToPath } from "url";
+import path from "path";
 
 // --- Load config ---
-const configPath = "./config.json";
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const configPath = path.join(__dirname, "config.json");
+
 if (!fs.existsSync(configPath)) {
-  console.error("❌ config.json not found in current directory.");
+  console.error(`❌ config.json not found at ${configPath}`);
   process.exit(1);
 }
+
 const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
 
 // --- Readline for prompting passwords ---
