@@ -48,7 +48,6 @@ async function mountShare(share) {
 
   // If already mounted, skip
   if (fs.existsSync(mountPath)) {
-    console.log(`ℹ️ Already mounted: ${share.name}`);
     return true;
   }
 
@@ -66,7 +65,6 @@ async function mountShare(share) {
   // Check if host is reachable
   const reachable = await isServerReachable(share.server);
   if (!reachable) {
-    console.log(`❌ Server ${share.server} (${share.name}) not reachable`);
     return false;
   }
 
@@ -82,35 +80,45 @@ async function mountShare(share) {
   }
 }
 
-// --- Main check loop ---
-async function checkAllShares() {
-  let allMounted = true;
-  for (const share of config.shares) {
-    const mounted = await mountShare(share);
-    if (!mounted) allMounted = false;
-  }
-  return allMounted;
-}
-
-// --- Main function ---
+// --- Main check loop with efficient logging ---
 async function main() {
   console.log(`🚀 NetMount started (interval: ${config.interval}s)`);
 
-  // Initial check
-  let allMounted = await checkAllShares();
+  // Track mount state per share
+  const mountState = config.shares.map(() => false);
 
-  // Keep checking until all are mounted
   const intervalId = setInterval(async () => {
-    if (allMounted) {
+    let changed = false;
+
+    for (let i = 0; i < config.shares.length; i++) {
+      const share = config.shares[i];
+      const mounted = await mountShare(share);
+
+      if (mounted !== mountState[i]) {
+        mountState[i] = mounted;
+        changed = true;
+        console.log(`ℹ️ Share ${share.name} status changed: ${mounted ? "Mounted" : "Not Mounted"}`);
+      }
+    }
+
+    if (!mountState.includes(false)) {
       console.log("✅ All shares mounted. Stopping checks.");
       clearInterval(intervalId);
       rl.close();
-      return;
     }
 
-    console.log("🔄 Rechecking shares...");
-    allMounted = await checkAllShares();
+    if (!changed) {
+      // Nothing changed, do not log anything
+    }
   }, config.interval * 1000);
+
+  // Initial run immediately
+  for (let i = 0; i < config.shares.length; i++) {
+    const share = config.shares[i];
+    const mounted = await mountShare(share);
+    if (mounted) mountState[i] = true;
+    console.log(`ℹ️ Initial status ${share.name}: ${mounted ? "Mounted" : "Not Mounted"}`);
+  }
 }
 
 // --- Run ---
