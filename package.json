@@ -2,6 +2,7 @@
   "name": "netmount-mac",
   "version": "1.0.0",
   "main": "index.js",
+  "type": "module",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1"
   },
@@ -9,6 +10,9 @@
   "author": "",
   "license": "ISC",
   "description": "",
+  "bin": {
+    "netmount-mac": "./index.js"
+  },
   "dependencies": {
     "keytar": "^7.9.0"
   }
