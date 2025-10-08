@@ -80,48 +80,33 @@ async function mountShare(share) {
   }
 }
 
-// --- Main loop with stop-on-complete ---
+// --- Main function ---
 async function main() {
   const mountState = config.shares.map(() => false);
-  console.log(`🚀 NetMount started (interval: ${config.interval}s)`);
+  console.log(`🚀 NetMount starting...`);
 
-  // Initial run
+  // Mount all shares
   for (let i = 0; i < config.shares.length; i++) {
-    const mounted = await mountShare(config.shares[i]);
-    mountState[i] = mounted;
+    const share = config.shares[i];
+    const mounted = await mountShare(share);
+
+    if (mounted !== mountState[i]) {
+      mountState[i] = mounted;
+      console.log(`ℹ️ Share ${share.name} status: ${mounted ? "Mounted" : "Not Mounted"}`);
+    }
   }
 
-  // If everything is already mounted, exit
+  // If all mounted, exit
   if (!mountState.includes(false)) {
-    console.log("✅ All shares already mounted. Exiting.");
+    console.log("✅ All shares mounted. Exiting.");
     rl.close();
-    return;
+    process.exit(0);
   }
 
-  // Start interval to check remaining shares
-  const intervalId = setInterval(async () => {
-    let changed = false;
-
-    for (let i = 0; i < config.shares.length; i++) {
-      const share = config.shares[i];
-      const mounted = await mountShare(share);
-
-      if (mounted !== mountState[i]) {
-        mountState[i] = mounted;
-        changed = true;
-        console.log(`ℹ️ Share ${share.name} status changed: ${mounted ? "Mounted" : "Not Mounted"}`);
-      }
-    }
-
-    // Stop interval if all are mounted
-    if (!mountState.includes(false)) {
-      console.log("✅ All shares mounted. Stopping checks.");
-      clearInterval(intervalId);
-      rl.close();
-    }
-
-    // Do not log anything if nothing changed
-  }, config.interval * 1000);
+  // Some shares not mounted; exit anyway and let KeepAlive restart
+  console.log("⚠️ Some shares could not be mounted. Exiting; LaunchAgent will retry.");
+  rl.close();
+  process.exit(1);
 }
 
 // --- Run ---
