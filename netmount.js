@@ -83,7 +83,7 @@ async function mountShare(share) {
 // --- Main function ---
 async function main() {
   const mountState = config.shares.map(() => false);
-  console.log(`🚀 NetMount starting...`);
+  // console.log(`🚀 NetMount starting...`);
 
   // Mount all shares
   for (let i = 0; i < config.shares.length; i++) {
@@ -92,13 +92,16 @@ async function main() {
 
     if (mounted !== mountState[i]) {
       mountState[i] = mounted;
-      console.log(`ℹ️ Share ${share.name} status: ${mounted ? "Mounted" : "Not Mounted"}`);
+      if (!mounted) {
+        console.log(`ℹ️ Share ${share.name} status: Not Mounted`);
+      }
+      // console.log(`ℹ️ Share ${share.name} status: ${mounted ? "Mounted" : "Not Mounted"}`);
     }
   }
 
   // If all mounted, exit
   if (!mountState.includes(false)) {
-    console.log("✅ All shares mounted. Exiting.");
+    // console.log("✅ All shares mounted. Exiting.");
     rl.close();
     process.exit(0);
   }
