@@ -80,13 +80,25 @@ async function mountShare(share) {
   }
 }
 
-// --- Main check loop with efficient logging ---
+// --- Main loop with stop-on-complete ---
 async function main() {
+  const mountState = config.shares.map(() => false);
   console.log(`🚀 NetMount started (interval: ${config.interval}s)`);
 
-  // Track mount state per share
-  const mountState = config.shares.map(() => false);
+  // Initial run
+  for (let i = 0; i < config.shares.length; i++) {
+    const mounted = await mountShare(config.shares[i]);
+    mountState[i] = mounted;
+  }
 
+  // If everything is already mounted, exit
+  if (!mountState.includes(false)) {
+    console.log("✅ All shares already mounted. Exiting.");
+    rl.close();
+    return;
+  }
+
+  // Start interval to check remaining shares
   const intervalId = setInterval(async () => {
     let changed = false;
 
@@ -101,24 +113,15 @@ async function main() {
       }
     }
 
+    // Stop interval if all are mounted
     if (!mountState.includes(false)) {
       console.log("✅ All shares mounted. Stopping checks.");
       clearInterval(intervalId);
       rl.close();
     }
 
-    if (!changed) {
-      // Nothing changed, do not log anything
-    }
+    // Do not log anything if nothing changed
   }, config.interval * 1000);
-
-  // Initial run immediately
-  for (let i = 0; i < config.shares.length; i++) {
-    const share = config.shares[i];
-    const mounted = await mountShare(share);
-    if (mounted) mountState[i] = true;
-    console.log(`ℹ️ Initial status ${share.name}: ${mounted ? "Mounted" : "Not Mounted"}`);
-  }
 }
 
 // --- Run ---
