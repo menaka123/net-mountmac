@@ -7,12 +7,12 @@ import readline from "readline";
 import { fileURLToPath } from "url";
 import path from "path";
 
-// --- Load config ---
+// --- Resolve paths safely ---
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
 const configPath = path.join(__dirname, "config.json");
 
+// --- Load config ---
 if (!fs.existsSync(configPath)) {
   console.error(`❌ config.json not found at ${configPath}`);
   process.exit(1);
@@ -44,6 +44,13 @@ async function isServerReachable(host, port = 445) {
 // --- Mount a share ---
 async function mountShare(share) {
   const service = `netmount:${share.name}`;
+  const mountPath = `/Volumes/${share.path}`;
+
+  // If already mounted, skip
+  if (fs.existsSync(mountPath)) {
+    console.log(`ℹ️ Already mounted: ${share.name}`);
+    return true;
+  }
 
   // Check for password in Keychain
   let password = await keytar.getPassword(service, share.username);
@@ -60,7 +67,7 @@ async function mountShare(share) {
   const reachable = await isServerReachable(share.server);
   if (!reachable) {
     console.log(`❌ Server ${share.server} (${share.name}) not reachable`);
-    return;
+    return false;
   }
 
   // Mount the share via AppleScript
@@ -68,26 +75,41 @@ async function mountShare(share) {
   try {
     execSync(cmd);
     console.log(`✅ Mounted: ${share.name}`);
+    return true;
   } catch (err) {
     console.error(`⚠️ Failed to mount ${share.name}:`, err.message);
+    return false;
   }
 }
 
 // --- Main check loop ---
 async function checkAllShares() {
+  let allMounted = true;
   for (const share of config.shares) {
-    await mountShare(share);
+    const mounted = await mountShare(share);
+    if (!mounted) allMounted = false;
   }
+  return allMounted;
 }
 
 // --- Main function ---
 async function main() {
   console.log(`🚀 NetMount started (interval: ${config.interval}s)`);
 
-  await checkAllShares(); // initial run
+  // Initial check
+  let allMounted = await checkAllShares();
 
-  setInterval(async () => {
-    await checkAllShares();
+  // Keep checking until all are mounted
+  const intervalId = setInterval(async () => {
+    if (allMounted) {
+      console.log("✅ All shares mounted. Stopping checks.");
+      clearInterval(intervalId);
+      rl.close();
+      return;
+    }
+
+    console.log("🔄 Rechecking shares...");
+    allMounted = await checkAllShares();
   }, config.interval * 1000);
 }
 
