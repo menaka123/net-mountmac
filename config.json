@@ -1,0 +1,12 @@
+{
+  "interval": 60,
+  "shares": [
+    {
+      "name": "NAS Public",
+      "server": "192.168.1.100",
+      "protocol": "smb",
+      "path": "sharedfolder",
+      "username": "username"
+    }
+  ]
+}
