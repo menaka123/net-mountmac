@@ -13,7 +13,7 @@ NetMount is a Node.js script for macOS that automatically mounts network shares 
 ## Installation
 
 ```bash
-git clone https://github.com/yourusername/netmount.git
+git clone https://github.com/menaka123/net-mountmac
 cd netmount
 npm install
 ```
