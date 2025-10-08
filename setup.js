@@ -6,11 +6,22 @@ import readline from "readline";
 import { execSync } from "child_process";
 import net from "net";
 import keytar from "keytar";
+import { fileURLToPath } from "url";
+
+// --- Resolve absolute paths ---
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const configPath = path.join(__dirname, "config.json");
+const logDir = path.join(__dirname, "Logs");
+
+// Ensure Logs folder exists
+if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true });
+const logFile = path.join(logDir, "netmount.log");
+const errFile = path.join(logDir, "netmount.err");
 
 // --- Load config ---
-const configPath = "./config.json";
 if (!fs.existsSync(configPath)) {
-  console.error("❌ config.json not found in current directory.");
+  console.error(`❌ config.json not found at ${configPath}`);
   process.exit(1);
 }
 const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
@@ -36,6 +47,13 @@ async function isServerReachable(host, port = 445) {
 // --- Mount a share ---
 async function mountShare(share) {
   const service = `netmount:${share.name}`;
+  const mountPath = `/Volumes/${share.path}`;
+
+  // Skip if already mounted
+  if (fs.existsSync(mountPath)) {
+    console.log(`ℹ️ Already mounted: ${share.name}`);
+    return true;
+  }
 
   // Get password from Keychain
   let password = await keytar.getPassword(service, share.username);
@@ -52,7 +70,7 @@ async function mountShare(share) {
   const reachable = await isServerReachable(share.server);
   if (!reachable) {
     console.log(`❌ Server ${share.server} (${share.name}) not reachable`);
-    return;
+    return false;
   }
 
   // Mount via AppleScript
@@ -60,16 +78,25 @@ async function mountShare(share) {
   try {
     execSync(cmd);
     console.log(`✅ Mounted: ${share.name}`);
+    return true;
   } catch (err) {
     console.error(`⚠️ Failed to mount ${share.name}:`, err.message);
+    return false;
   }
 }
 
-// --- Set up LaunchAgent ---
+// --- Setup LaunchAgent ---
 function setupLaunchAgent() {
-  const nodePath = execSync("which node").toString().trim();
+  // Absolute path to Node (use nvm path or fallback to `which node`)
+  let nodePath;
+  try {
+    nodePath = execSync("which node").toString().trim();
+  } catch {
+    nodePath = "/usr/local/bin/node"; // fallback
+  }
+
   const plistPath = path.join(os.homedir(), "Library/LaunchAgents/com.netmount.plist");
-  const scriptPath = path.join(process.cwd(), "setup.js");
+  const scriptPath = path.join(__dirname, "netmount.js"); // main script
 
   const plistContent = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -82,14 +109,16 @@ function setupLaunchAgent() {
     <string>${nodePath}</string>
     <string>${scriptPath}</string>
   </array>
+  <key>WorkingDirectory</key>
+  <string>${__dirname}</string>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
-  <false/>
+  <true/>
   <key>StandardOutPath</key>
-  <string>${path.join(os.homedir(), "Library/Logs/netmount.log")}</string>
+  <string>${logFile}</string>
   <key>StandardErrorPath</key>
-  <string>${path.join(os.homedir(), "Library/Logs/netmount.err")}</string>
+  <string>${errFile}</string>
 </dict>
 </plist>`;
 
