@@ -1,16 +1,31 @@
+#!/usr/bin/env node
 import fs from "fs";
 import net from "net";
 import { execSync } from "child_process";
 import keytar from "keytar";
+import readline from "readline";
 
-const config = JSON.parse(fs.readFileSync("./config.json", "utf-8"));
+// --- Load config ---
+const configPath = "./config.json";
+if (!fs.existsSync(configPath)) {
+  console.error("❌ config.json not found in current directory.");
+  process.exit(1);
+}
+const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
 
-/**
- * Check if a host is reachable on SMB (port 445)
- */
-async function isServerReachable(host) {
+// --- Readline for prompting passwords ---
+const rl = readline.createInterface({
+  input: process.stdin,
+  output: process.stdout,
+});
+function askQuestion(query) {
+  return new Promise((resolve) => rl.question(query, resolve));
+}
+
+// --- Check if host is reachable ---
+async function isServerReachable(host, port = 445) {
   return new Promise((resolve) => {
-    const socket = net.createConnection({ host, port: 445, timeout: 3000 }, () => {
+    const socket = net.createConnection({ host, port, timeout: 3000 }, () => {
       socket.end();
       resolve(true);
     });
@@ -19,53 +34,60 @@ async function isServerReachable(host) {
   });
 }
 
-/**
- * Mount a single share
- */
+// --- Mount a share ---
 async function mountShare(share) {
-  console.log(`\n🔍 Checking share: ${share.name} (${share.server})`);
+  const service = `netmount:${share.name}`;
 
+  // Check for password in Keychain
+  let password = await keytar.getPassword(service, share.username);
+
+  // Prompt for password if missing or empty
+  if (!password) {
+    password = await askQuestion(`Enter password for ${share.username}@${share.name} (${share.server}): `);
+    await keytar.deletePassword(service, share.username);
+    await keytar.setPassword(service, share.username, password);
+    console.log(`✅ Password stored for ${share.username}@${share.name}`);
+  }
+
+  // Check if host is reachable
   const reachable = await isServerReachable(share.server);
   if (!reachable) {
-    console.log(`❌ Server ${share.server} not reachable.`);
+    console.log(`❌ Server ${share.server} (${share.name}) not reachable`);
     return;
   }
 
-  // Fetch password from Keychain
-  const keytarService = `netmount:${share.name}`;
-  const password = await keytar.getPassword(keytarService, share.username);
-  if (!password) {
-    console.log(`⚠️ No password stored in Keychain for ${share.username}@${share.server}.`);
-    console.log(`   Use: await keytar.setPassword("${keytarService}", "${share.username}", "yourpassword")`);
-    return;
-  }
-
-  // Construct mount command
-  const mountCmd = `osascript -e 'mount volume "${share.protocol}://${share.username}:${password}@${share.server}/${share.path}"'`;
+  // Mount the share via AppleScript
+  const cmd = `osascript -e 'mount volume "${share.protocol}://${share.username}:${password}@${share.server}/${share.path}"'`;
   try {
-    execSync(mountCmd);
+    execSync(cmd);
     console.log(`✅ Mounted: ${share.name}`);
   } catch (err) {
     console.error(`⚠️ Failed to mount ${share.name}:`, err.message);
   }
 }
 
-/**
- * Main loop
- */
-async function main() {
-  console.log(`\n🚀 NetMount started (interval: ${config.interval}s)`);
-  await checkAllShares();
-
-  setInterval(async () => {
-    await checkAllShares();
-  }, config.interval * 1000);
-}
-
+// --- Main check loop ---
 async function checkAllShares() {
   for (const share of config.shares) {
     await mountShare(share);
   }
 }
 
-main().catch((err) => console.error("💥 Unexpected error:", err));
+// --- Main function ---
+async function main() {
+  console.log(`🚀 NetMount started (interval: ${config.interval}s)`);
+
+  await checkAllShares(); // initial run
+
+  setInterval(async () => {
+    await checkAllShares();
+  }, config.interval * 1000);
+}
+
+// --- Run ---
+main()
+  .catch((err) => {
+    console.error("💥 Unexpected error:", err);
+    rl.close();
+  })
+  .finally(() => rl.on("close", () => process.exit(0)));
